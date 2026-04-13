@@ -1,9 +1,12 @@
+    
 import numpy as np
+from numpy.typing import NDArray
 import torch as th
 import pandas as pd
 from typing import cast
 from torch.utils.data import Dataset,DataLoader
 from sklearn.preprocessing import StandardScaler
+from tsmoothie.utils_func import create_windows
 
 def load_continuous_df(df:pd.DataFrame,
                        col_name:str,
@@ -45,20 +48,43 @@ def split_train_val(groups:list[pd.DataFrame],
     通过遍历每个连续的非空数据分组 保证一个训练窗口(时间步)内 所有的数据都是连续的
     然后划分训练和验证
     '''
-    
     train,val=[],[]
     for group in groups:
         arr=group.to_numpy()
         length=len(arr)
-        window=[]
-        for i in range(length-win_size+1):
-            window.append(arr[i:i+win_size])
-        win_length=len(window)
-        train_length=int(frac*win_length)
-        train.extend(window[:train_length])
-        val.extend(window[train_length:])
+        split_idx=int(length*frac)
+        if split_idx<win_size:
+            continue
+
+        train_arr=arr[:split_idx]
+        train.append(train_arr)
+
+        val_arr=arr[split_idx:]
+        if len(val_arr)>=win_size:
+            val.append(val_arr)
+
+    return train,val
+
+def standar(train,val,win_size:int):
+    ''
+    tra=np.concatenate(train,axis=0)
+    scaler=StandardScaler()
+    scaler.fit(tra)
+
+    scaled_train,scaled_val=[],[]
+    for g_data in train:
+        scaled_data=scaler.transform(g_data)
+        scaled_window=create_windows(scaled_data,win_size)
+        scaled_train.append(scaled_window)
     
-    return np.array(train),np.array(val)
+    for g_val in val:
+        scaled_dat=scaler.transform(g_val)
+        scaled_win=create_windows(scaled_dat,win_size)
+        scaled_val.append(scaled_win)
+
+    return (np.concatenate(scaled_train,axis=0),
+            np.concatenate(scaled_val,axis=0),
+            scaler)
 
 class BuildDataset(Dataset):
     def __init__(self,scaled_data,
@@ -122,11 +148,7 @@ def create_loader(df:pd.DataFrame,
     assert win_size is not None,'需手动设置win_size'
     train,val=split_train_val(not_empty_dfs,win_size)
 
-    scaler=StandardScaler()
-    _,_,f=train.shape # 训练集 fit_transform  验证集transform 避免数据泄露
-    scaled_train=scaler.fit_transform(train.reshape(-1,f)).reshape(train.shape)
-    scaled_val=scaler.transform(val.reshape(-1,f)).reshape(val.shape)
-
+    scaled_train,scaled_val,scaler=standar(train,val,win_size)
     col_idx=cast(int,df.columns.get_loc(col_name))
     train_dataset=BuildDataset(scaled_train,col_idx,win_size,maxst_empty_length,1)
     val_dataset=BuildDataset(scaled_val,col_idx,win_size,maxst_empty_length,1,False)
@@ -141,5 +163,6 @@ if __name__ == '__main__':
 
     a,b,c=create_loader(df,'a01',batch_size=64)
 
-    print(a.dataset[0])
+    for tensor,label,mask in a:
+        print(tensor.shape,label.shape)
    

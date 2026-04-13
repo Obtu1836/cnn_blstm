@@ -5,16 +5,21 @@ from rich.progress import track
 from rich import print
 import pandas as pd
 
+from typing import Literal
 from contextlib import nullcontext
 
-def get_device(device:str):
+def get_device(device:str)->Literal['cpu','mps','cuda']:
 
     if device=='cpu':
-        return device
-    elif device=='cuda' or device=='mps':
+        return 'cpu'
+    elif device=='cuda':
         if th.cuda.is_available():
             return 'cuda'
-        elif th.backends.mps.is_available():
+        
+        else:
+            return 'cpu'
+    else:
+        if th.backends.mps.is_available():
             return 'mps'
         else:
             return 'cpu'
@@ -88,6 +93,7 @@ class Trainer:
         
 if __name__ == '__main__':
 
+    device=get_device('mps')
     df=pd.read_csv('dataset.csv').iloc[:,1:]
-    train=Trainer('cuda',df,'a01')
-    train.fit(200,64,128,256)
+    train=Trainer(device,df,'a01')
+    train.fit(200,64,64,128)

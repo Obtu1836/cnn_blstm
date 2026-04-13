@@ -10,6 +10,7 @@ from sklearn.metrics import r2_score, mean_squared_error, mean_absolute_error
 from rich.table import Table
 from rich.console import Console
 import matplotlib.pyplot as plt
+from train import get_device
 
 
 class Predictor:
@@ -108,24 +109,24 @@ class Predictor:
         plt.plot(self.df.iloc[-1000:, 0])
         for series in miss_data:
             plt.plot(series)
-        plt.savefig('img.png')
+        plt.savefig('img1.png')
         plt.show()
 
 
-def load_params(ins: int, cnn_hidden: int, lstm_hidden: int):
+def load_params(ins: int, cnn_hidden: int, lstm_hidden: int,device:str):
     net = Net(ins, cnn_hidden, lstm_hidden)
-    check = th.load('best.pt', 'cuda', weights_only=False)
+    check = th.load('best.pt', map_location=device, weights_only=False)
     net.load_state_dict(check['net'])
     scaler: StandardScaler = check['scaler']
 
     return net, scaler
 
 
-def predict_custom_index(df: pd.DataFrame, ins, index: NDArray):
+def predict_custom_index(df: pd.DataFrame, ins, index: NDArray,device:str):
     '''
     预测自定义的索引 观察指标
     '''
-    net, scaler = load_params(ins, 128, 256)
+    net, scaler = load_params(ins, 128, 256,device)
     predict = Predictor(df, net, scaler)
     pred = predict.predict(index)
     arr = df.iloc[index, 0]
@@ -148,8 +149,9 @@ def predict_custom_index(df: pd.DataFrame, ins, index: NDArray):
 
 
 def main(df: pd.DataFrame, ins: int, col_name: str):
-    net, scaler = load_params(ins, 128, 256)
-    predict = Predictor(df, net, scaler)
+    device=get_device('mps')
+    net, scaler = load_params(ins, 64, 128,device)
+    predict = Predictor(df, net, scaler,device=device)
     miss = predict.predict_all_miss(df, col_name)
     predict.paint(miss)
 
@@ -163,4 +165,4 @@ if __name__ == '__main__':
     # start=1836
     # end=start+26 # 预测长度尽量和验证保持一致
     # index=np.arange(start,end)
-    # predict_custom_index(df,ins,index)
+    # predict_custom_index(df,ins,index,device)
